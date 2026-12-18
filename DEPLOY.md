@@ -249,6 +249,32 @@ after the container was recreated); the other three apps still 200. The only new
 output is a harmless `DEP0060` (`util._extend`) deprecation warning from
 http-proxy, which http-proxy-middleware depends on.
 
+## Fifth deploy (2026-12-18): Node.js 26.15.1 (CVE-2026-143945)
+
+Shipped commit `3f0557d` (bead wuc): base image `node:26.12.1-alpine` →
+`node:26.15.1-alpine`. Node.js 26 up to 26.15.0 is affected by CVE-2026-143945
+(critical, announced 2026-12-17): `JSON.parse()` on certain deeply nested, malformed
+input corrupts V8's memory even though it throws, so catching the `SyntaxError` does
+not help. The Node.js project reproduced remote code execution against a minimal HTTP
+app with no nginx in front. This app was exposed. Socket.IO decodes every client
+packet with `JSON.parse`, rooms need no login, `draw` payloads are rebroadcast to the
+room, and Kamal Proxy, not nginx, fronts the container. Image `:3f0557d` / `:latest`,
+linux/amd64, digest `sha256:2a1808fabb3f…`.
+
+Checked locally first with the volume run from "Local verification": `node --version`
+→ `v26.15.1`, and the HTTP routes and two-client websocket sync passed. Deployed with
+the same pull and `once update` as the fourth deploy, `--auto-backup --backup-path
+/var/backups/once` included, which left the container's `once` label settings as they
+were. The new container `once-app-whiteboard-party.a7d346-161e90` runs the pushed digest
+and reports `node --version` → `v26.15.1` on the box. Verified from the laptop:
+- `/up` returns 200.
+- `/` redirects (302) to the pinned room, and an unknown room returns 404.
+- `/new` creates a room.
+- Two websocket-only clients see each other's draw, and a fresh connection's `init`
+  carries it.
+- The pinned room's `init` has all 76 `seed-*` shapes, with `ephemeral: true`.
+- The other apps still answer.
+
 ## Backups (layer 2: ONCE app-aware)
 
 Two layers: layer 1 is DigitalOcean's daily whole-disk snapshots of the droplet (the
