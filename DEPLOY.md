@@ -275,6 +275,29 @@ and reports `node --version` → `v26.15.1` on the box. Verified from the laptop
 - The pinned room's `init` has all 76 `seed-*` shapes, with `ephemeral: true`.
 - The other apps still answer.
 
+## Sixth deploy (2026-12-30): HTTP response compression
+
+Shipped commit `18da57c` (bead olh): the `compression` middleware, mounted after the
+Socket.IO proxy and before the static routes. Neither Express nor Kamal Proxy compressed
+anything before, so a first visit transferred 4.9 MB, 4.3 MB of it `p5.js`. Image
+`:18da57c` / `:latest`, linux/amd64, digest `sha256:c87024b12b9e…`.
+
+Checked locally first in a container: gzip served, and draw and undo synced between two
+browsers. Pushing `:latest` had not rolled the app after 30 minutes, so it was deployed
+with the same pull and `once update` as the fifth deploy. Verified from the laptop:
+- `p5.js` with `Accept-Encoding: gzip` is 668,673 bytes instead of 4,318,061, and is
+  identical to the original once decoded. It downloads in about 1.5 s; earlier the same
+  day, over a slow link, it took 15–22 s.
+- A first visit to the pinned room transfers 834 KB.
+- `/up` returns 200, `/` redirects (302) to the pinned room, and an unknown room returns 404.
+- Two browsers in a new room see each other's draw and undo over `wss`.
+- The pinned room's `init` has all 76 `seed-*` shapes, with `ephemeral: true`.
+- The other three apps still return 200.
+
+Check compression with a GET, not `curl -I`: the middleware skips HEAD requests, so their
+responses never show `Content-Encoding`. The CPU cost on the box was not measured;
+responses are compressed on every request, with no cache.
+
 ## Backups (layer 2: ONCE app-aware)
 
 Two layers: layer 1 is DigitalOcean's daily whole-disk snapshots of the droplet (the
