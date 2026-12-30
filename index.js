@@ -1,3 +1,4 @@
+var compression = require("compression");
 var crypto = require("crypto").webcrypto;
 var express = require("express");
 var fs = require("fs");
@@ -37,6 +38,9 @@ app.use(createProxyMiddleware('/socket.io', {
   target: 'http://127.0.0.1:23434',
   ws: true,
 }));
+// Mounted after the proxy so that Socket.IO traffic bypasses it. Nothing in front of the
+// app compresses responses.
+app.use(compression());
 app.use("/node_modules", express.static(path.join(__dirname, "node_modules")));
 app.use("/public", express.static(path.join(__dirname, "public")));
 
