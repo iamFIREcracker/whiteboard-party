@@ -8,7 +8,7 @@ It is the authoritative instruction file; `CLAUDE.md` only imports it.
 - `npm run start-dev` — run the dev server (nodemon, restarts on changes to `index.js`; ignores `state.json` and `public/`). App serves on http://localhost:3000.
 - Node version: v26 (`.nvmrc`; Dockerfile pins the patch tag).
 - Formatting: prettier (default config). No unit tests, no linter, no build step — plain JS served as-is (`public/` and `node_modules/` are served statically, no bundler).
-- `node scripts/verify_drawing.js http://localhost:3111` — end-to-end check of drawing, sync, erasing, undo and reconnection, in headless Google Chrome (must be installed) with a delayed server echo. Start the server first: `STATE_FILE=/tmp/verify.json PORT=3111 node index.js` (only one instance at a time, the internal port 23434 is fixed). Set `SCREENSHOT=<path>` to save the final board.
+- `node scripts/verify_drawing.js http://localhost:3111` — end-to-end check of drawing, sync, erasing, undo, zoom and reconnection, in headless Google Chrome (must be installed) with a delayed server echo. Start the server first: `STATE_FILE=/tmp/verify.json PORT=3111 node index.js` (only one instance at a time, the internal port 23434 is fixed). Set `SCREENSHOT=<path>` to save the final board. Set `VERIFY_BROWSER=webkit` or `firefox` to use those engines (first `npx playwright-core install webkit firefox`). A container built from the Dockerfile works as the server too, and does not occupy port 23434 on the host.
 
 ## Architecture
 

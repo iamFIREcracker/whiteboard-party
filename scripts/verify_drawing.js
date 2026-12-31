@@ -1,15 +1,19 @@
-// Verifies drawing end to end, in Google Chrome, against a running server.
+// Verifies drawing end to end, in a real browser, against a running server.
 //
 //     STATE_FILE=/tmp/verify.json PORT=3111 node index.js
 //     node scripts/verify_drawing.js http://localhost:3111
 //
+// Uses the installed Google Chrome; VERIFY_BROWSER=webkit or =firefox selects a
+// browser installed by Playwright instead (touch input is then not covered).
+//
 // Client A connects through a TCP proxy that delays everything the server sends,
 // so that the time between a stroke and its echo is long enough to observe.
 const net = require("net");
-const { chromium } = require("playwright-core");
+const playwright = require("playwright-core");
 const { io } = require("socket.io-client");
 
 const SERVER = new URL(process.argv[2] || "http://localhost:3000");
+const BROWSER = process.env.VERIFY_BROWSER || "chromium";
 const PROXY_PORT = 3999;
 const ECHO_DELAY = 80;
 const VIEWPORT = { width: 1440, height: 900 };
@@ -96,9 +100,20 @@ async function openClient(browser, url, options = {}) {
   return page;
 }
 
+// Reads the history of a room the way a client that has just connected does.
+async function readHistory(url) {
+  const socket = io(SERVER.origin, { extraHeaders: { referer: url } });
+  const event = await new Promise((resolve) => socket.on("init", resolve));
+  socket.close();
+  return event.undo;
+}
+
 async function main() {
   await new Promise((resolve) => proxy.listen(PROXY_PORT, resolve));
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await playwright[BROWSER].launch(
+    BROWSER === "chromium" ? { channel: "chrome" } : {}
+  );
+  console.log(`${BROWSER} ${browser.version()}`);
   const a = await openClient(browser, `http://localhost:${PROXY_PORT}/new`);
   const room = new URL(a.url()).pathname;
   const b = await openClient(browser, new URL(room, SERVER).href);
@@ -254,37 +269,94 @@ async function main() {
       (await b.color(750, 200)) === "blank"
   );
 
+  // Quick successive strokes, as in handwriting: each starts before the echo of
+  // the previous ones.
+  const columns = [200, 230, 260, 290, 320, 350];
+  for (const x of columns) {
+    await a.press(x, 500);
+    await a.mouse.move(x, 540);
+    await a.mouse.up();
+  }
+  await sleep(20);
+  const colorsAt = (client, y) =>
+    Promise.all(columns.map((x) => client.color(x, y)));
+  const allInk = (colors) => colors.every((color) => color === "ink");
+  check("quick strokes all visible at once", allInk(await colorsAt(a, 520)));
+  await settle();
+  check(
+    "quick strokes all visible in both clients after the echo",
+    allInk(await colorsAt(a, 520)) && allInk(await colorsAt(b, 520))
+  );
+  const history = await readHistory(new URL(room, SERVER).href);
+  check(
+    "each quick stroke stored exactly once",
+    history.length === columns.length &&
+      new Set(history.map((shape) => shape.i)).size === columns.length,
+    `${history.length} stored`
+  );
+
+  // A zoomed and panned view.
+  await a.choose("btn-zoom-in");
+  await a.choose("btn-zoom-in");
+  await a.choose("handles");
+  await a.stroke([
+    [700, 600],
+    [760, 560],
+    [820, 520],
+  ]);
+  await sleep(3500); // the view eases towards its target
+  await a.choose("marker");
+  await a.press(900, 300);
+  await a.mouse.move(980, 340);
+  await sleep(50);
+  check(
+    "zoomed and panned: ink from press to pointer",
+    (await a.color(901, 300)) === "ink" && (await a.color(979, 340)) === "ink"
+  );
+  await a.mouse.up();
+  await settle();
+  check(
+    "zoomed and panned: unchanged by the echo",
+    (await a.color(901, 300)) === "ink" && (await a.color(979, 340)) === "ink"
+  );
+
   // Other input: right click, touch, second finger.
   await a.mouse.click(400, 400, { button: "right" });
-  const t = await openClient(browser, new URL(room, SERVER).href, {
-    hasTouch: true,
-  });
-  const session = await t.context().newCDPSession(t);
-  const touch = (type, ...points) =>
-    session.send("Input.dispatchTouchEvent", {
-      type,
-      touchPoints: points.map(([x, y], id) => ({ x, y, id })),
-    });
-  await touch("touchStart", [900, 200]);
-  await touch("touchMove", [960, 200]);
-  await sleep(50);
-  check("touch: ink at the finger", (await t.color(959, 200)) === "ink");
-  await touch("touchEnd");
-  await settle();
-  check("touch: the other client agrees", (await b.color(959, 200)) === "ink");
-  await touch("touchStart", [900, 400]);
-  await touch("touchStart", [900, 400], [1000, 500]);
-  await touch("touchMove", [920, 400], [1020, 500]);
-  await touch("touchEnd", [920, 400]);
-  await touch("touchMove", [940, 400]);
-  await touch("touchEnd");
-  await settle();
-
-  for (const [name, client] of [
+  const clients = [
     ["A", a],
     ["B", b],
-    ["touch", t],
-  ]) {
+  ];
+  if (BROWSER === "chromium") {
+    const t = await openClient(browser, new URL(room, SERVER).href, {
+      hasTouch: true,
+    });
+    const session = await t.context().newCDPSession(t);
+    const touch = (type, ...points) =>
+      session.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+      });
+    await touch("touchStart", [900, 200]);
+    await touch("touchMove", [960, 200]);
+    await sleep(50);
+    check("touch: ink at the finger", (await t.color(959, 200)) === "ink");
+    await touch("touchEnd");
+    await settle();
+    check(
+      "touch: the other client agrees",
+      (await b.color(959, 200)) === "ink"
+    );
+    await touch("touchStart", [900, 400]);
+    await touch("touchStart", [900, 400], [1000, 500]);
+    await touch("touchMove", [920, 400], [1020, 500]);
+    await touch("touchEnd", [920, 400]);
+    await touch("touchMove", [940, 400]);
+    await touch("touchEnd");
+    await settle();
+    clients.push(["touch", t]);
+  }
+
+  for (const [name, client] of clients) {
     check(
       `no page errors in client ${name}`,
       client.failures.length === 0,
