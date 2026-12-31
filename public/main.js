@@ -44,6 +44,8 @@ const sketch = function (
   let counter = 1;
   let state = {};
   let lshape = null;
+  // Finished local shapes, kept visible until the server echoes them back.
+  let pending = [];
   let drag;
   let view = {
     x: width / 2 - p5.windowWidth / 2,
@@ -62,6 +64,11 @@ const sketch = function (
     });
     socket.on("disconnect", function () {
       console.log("Disconnected");
+      // Echoes for these will never arrive: on reconnect, `init` brings back the
+      // ones the server received.  Shapes finished while offline are buffered by
+      // Socket.IO and echoed later, so they can safely be added from here on.
+      pending = [];
+      needsDraw = true;
     });
     socket.on("init", function (event) {
       console.log("init");
@@ -72,9 +79,7 @@ const sketch = function (
     });
     socket.on("draw", function (rshape) {
       add(rshape);
-      if (lshape && rshape.i === lshape.i) {
-        lshape = null;
-      }
+      pending = pending.filter((shape) => shape.i !== rshape.i);
       state.redo = [];
     });
     socket.on("undo", function () {
@@ -121,11 +126,14 @@ const sketch = function (
       height / scale(),
     );
 
+    for (const shape of pending) {
+      drawShape({ ...shape, p: shape.p.map(globalToLocal) }, p5);
+    }
     if (lshape) {
       drawShape(
         {
           ...lshape,
-          p: lshape.p.map(globalToLocal),
+          p: withLastPointRepeated(lshape.p).map(globalToLocal),
         },
         p5
       );
@@ -300,20 +308,33 @@ const sketch = function (
       c: ACTION === "drawing" ? COLOR : 'white',
       p: [],
     };
+    // `curveVertex` uses the first and last points only as guides, and does not
+    // draw up to them.  Repeating both makes the stroke span all of its points.
+    // This is done here, and not in `drawShape`, so that strokes already stored
+    // on the server keep rendering the way they were authored.
+    inputMoved(x, y);
     inputMoved(x, y);
   }
 
   function inputMoved(x, y) {
+    if (!lshape) return;
     lshape.p.push(localToGlobal({ x, y }));
     needsDraw = true;
   }
 
   function inputEnded() {
-    if (lshape.p.length > 1) {
-      socket.emit("draw", { ...lshape });
-    } else {
-      lshape = null;
+    if (!lshape) return;
+    if (lshape.p.length > 2) {
+      const shape = { ...lshape, p: withLastPointRepeated(lshape.p) };
+      pending.push(shape);
+      socket.emit("draw", shape);
     }
+    lshape = null;
+    needsDraw = true;
+  }
+
+  function withLastPointRepeated(p) {
+    return [...p, p[p.length - 1]];
   }
 
   function dragStarted(x, y) {
