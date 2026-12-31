@@ -298,6 +298,28 @@ Check compression with a GET, not `curl -I`: the middleware skips HEAD requests,
 responses never show `Content-Encoding`. The CPU cost on the box was not measured;
 responses are compressed on every request, with no cache.
 
+## Seventh deploy (2026-12-31): strokes drawn up to the pointer
+
+Shipped commit `37a4a1d` (bead f8c), a client-only change: new strokes reach the pointer
+from the first move on, and a finished stroke stays visible until the server echoes it.
+Image `:37a4a1d` / `:latest`, linux/amd64, digest `sha256:7428e8251b80…`.
+
+Checked locally first: `scripts/verify_drawing.js` passed against the linux/amd64 image in
+Chrome, and against an arm64 build of the same app code in Chrome, WebKit and Firefox.
+SSH from the session was refused again, and a `!` command cannot ask for the key's
+passphrase, so the pull and `once update` of the sixth deploy were handed to the operator to
+run in a terminal; the new version was live by 12:28 CET. Verified from the laptop:
+- `/public/main.js` is identical to the commit.
+- In a new room, ink spans from the press to the pointer after a single move, and a finished
+  stroke is missing in 0 of 90 frames while the next one starts.
+- Two browsers see each other's draw and undo, without page errors.
+- The pinned room's `init` has all 76 `seed-*` shapes, with `ephemeral: true`.
+- `/up` returns 200, `/` redirects (302) to the pinned room, and an unknown room returns 404.
+- `p5.js` is still served compressed, and the other three apps still return 200.
+
+Not checked: CPU, memory and backup settings on the box. Tabs opened before the deploy keep
+the old client until reloaded; the two versions work together in one room.
+
 ## Backups (layer 2: ONCE app-aware)
 
 Two layers: layer 1 is DigitalOcean's daily whole-disk snapshots of the droplet (the
