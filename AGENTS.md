@@ -7,7 +7,8 @@ It is the authoritative instruction file; `CLAUDE.md` only imports it.
 
 - `npm run start-dev` — run the dev server (nodemon, restarts on changes to `index.js`; ignores `state.json` and `public/`). App serves on http://localhost:3000.
 - Node version: v26 (`.nvmrc`; Dockerfile pins the patch tag).
-- Formatting: prettier (default config). No tests, no linter, no build step — plain JS served as-is (`public/` and `node_modules/` are served statically, no bundler).
+- Formatting: prettier (default config). No unit tests, no linter, no build step — plain JS served as-is (`public/` and `node_modules/` are served statically, no bundler).
+- `node scripts/verify_drawing.js http://localhost:3111` — end-to-end check of drawing, sync, erasing, undo and reconnection, in headless Google Chrome (must be installed) with a delayed server echo. Start the server first: `STATE_FILE=/tmp/verify.json PORT=3111 node index.js` (only one instance at a time, the internal port 23434 is fixed). Set `SCREENSHOT=<path>` to save the final board.
 
 ## Architecture
 
@@ -16,7 +17,7 @@ Multiplayer whiteboard: a single-file Express + Socket.IO server (`index.js`) an
 - **Rooms**: `GET /new` creates a room named `YYYYMMDD.<zbase32-random>` and redirects to `/:room`. Unknown rooms 404. Rooms are secret-but-not-private URLs.
 - **State model**: server keeps all whiteboard state in memory as `state[room] = { undo: [], redo: [] }`, where entries are shapes (lists of colored points). Every 30s the state is flushed to `state.json`, omitting rooms whose `YYYYMMDD` prefix is 15+ days old (except the hardcoded pinned room `20220402.b4t4fmyrcf`); in-memory state is never pruned, so those rooms stay live and joinable until a restart, when `state.json` is read back.
 - **Sync protocol**: clients get the full undo/redo history via an `init` event on connect, then emit user commands (`draw`, `undo`, `redo`, `clear`). The server updates its own copy of the history (acting as a non-drawing client) and rebroadcasts each command to the room; every client replays commands locally to keep histories in sync. The room is derived server-side from the socket's `Referer` header.
-- **Client drawing**: one big 4000x2000 off-screen p5 graphic painted onto the visible canvas; users pan/zoom over it. Local in-progress shapes (`lshape`) are drawn immediately and only emitted on input end; remote shapes (`rshape`) arrive via socket events.
+- **Client drawing**: one big 4000x2000 off-screen p5 graphic painted onto the visible canvas; users pan/zoom over it. Local in-progress shapes (`lshape`) are drawn immediately and only emitted on input end, then kept in `pending` (still drawn) until the server echoes them; their end points are repeated because p5's `curveVertex` does not draw up to the first and last points; remote shapes (`rshape`) arrive via socket events.
 - **Internal proxying**: the main server on :3000 proxies `/socket.io` to an internal Socket.IO server on 127.0.0.1:23434.
 
 ## Issue Tracking
